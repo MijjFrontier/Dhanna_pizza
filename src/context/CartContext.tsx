@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { OrderItem, OrderType, PaymentMethod, MenuItem, Order } from '@/types';
 import { createOrder } from '@/lib/ordersService';
+import { useCustomerAuth } from './CustomerAuthContext';
 
 interface CartContextType {
   items: OrderItem[];
@@ -47,10 +48,18 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = 'dhanna_cart_items_v1';
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { customer } = useCustomerAuth();
   const [items, setItems] = useState<OrderItem[]>([]);
   const [orderType, setOrderType] = useState<OrderType>('delivery');
   const [tableNumber, setTableNumber] = useState<string>('');
   const [customerName, setCustomerName] = useState<string>('');
+
+  // Auto-completar nombre si el cliente inicia sesión con Google
+  useEffect(() => {
+    if (customer?.displayName && !customerName) {
+      setCustomerName(customer.displayName);
+    }
+  }, [customer, customerName]);
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [deliveryAddress, setDeliveryAddress] = useState<string>('');
   const [deliveryReference, setDeliveryReference] = useState<string>('');
@@ -168,7 +177,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         type: orderType,
         tableNumber: orderType === 'mesa' ? tableNumber.trim() : undefined,
         customer: {
-          name: customerName.trim() || (orderType === 'mesa' ? `Mesa #${tableNumber}` : 'Cliente'),
+          uid: customer?.uid,
+          email: customer?.email || undefined,
+          name: customerName.trim() || customer?.displayName || (orderType === 'mesa' ? `Mesa #${tableNumber}` : 'Cliente'),
           phone: customerPhone.trim() || 'No especificado',
           address: orderType === 'delivery' ? deliveryAddress.trim() : undefined,
           reference: deliveryReference.trim() || undefined,

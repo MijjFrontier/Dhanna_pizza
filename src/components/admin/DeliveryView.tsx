@@ -26,7 +26,7 @@ interface DeliveryViewProps {
 export const DeliveryView: React.FC<DeliveryViewProps> = ({ orders }) => {
   const { currentUser } = useAuth();
   const [driverName, setDriverName] = useState(
-    currentUser.role === 'motorizado' ? currentUser.name : 'Diego Flores (Express)'
+    currentUser?.role === 'motorizado' ? currentUser.name : 'Diego Flores (Express)'
   );
 
   // Filtrar pedidos de delivery
@@ -47,9 +47,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ orders }) => {
 
   const handleTakeDelivery = async (orderId: string) => {
     await assignDriverToOrder(orderId, {
-      id: currentUser.id || 'driver-1',
+      id: currentUser?.id || 'driver-1',
       name: driverName,
-      phone: currentUser.phone || '987-654-321',
+      phone: currentUser?.phone || '987-654-321',
     });
     playChimeSound();
   };

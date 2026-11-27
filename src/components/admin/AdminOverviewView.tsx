@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Order, OrderStatus, MenuItem } from '@/types';
+import { Order, OrderStatus, MenuItem, StaffUser, Role } from '@/types';
 import { updateOrderStatus, getLocalMenu, saveLocalMenu } from '@/lib/ordersService';
 import { 
   DollarSign, 
@@ -16,10 +16,15 @@ import {
   Plus, 
   Edit3, 
   Eye, 
+  EyeOff,
   Users, 
   ShieldCheck,
   ToggleLeft,
-  ToggleRight
+  ToggleRight,
+  Key,
+  Trash2,
+  Lock,
+  CircleDollarSign
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -28,12 +33,19 @@ interface AdminOverviewViewProps {
 }
 
 export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) => {
-  const { staffList } = useAuth();
+  const { staffList, createStaffUser, updateStaffUser, deleteStaffUser } = useAuth();
   const [activeSection, setActiveSection] = useState<'orders' | 'menu' | 'staff'>('orders');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [menuItems, setMenuItems] = useState<MenuItem[]>(() => getLocalMenu());
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
+  const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffUser | null>(null);
+  const [visiblePins, setVisiblePins] = useState<Record<string, boolean>>({});
+
+  const togglePinVisibility = (staffId: string) => {
+    setVisiblePins((prev) => ({ ...prev, [staffId]: !prev[staffId] }));
+  };
 
   // Cálculos de Métricas
   const totalSales = orders
@@ -409,47 +421,157 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
         </div>
       )}
 
-      {/* SECCIÓN 3: PERSONAL & ROLES */}
+      {/* SECCIÓN 3: PERSONAL, ROLES & PINS DE ACCESO */}
       {activeSection === 'staff' && (
-        <div className="space-y-4">
-          <h3 className="font-bold text-lg text-white">Equipo de Trabajo Dhanna</h3>
-          <p className="text-xs text-zinc-400">
-            Personal con acceso a los paneles de Cocina, Salón de Meseros y Motorizados.
-          </p>
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 className="font-black text-lg text-white flex items-center gap-2">
+                <Users className="w-5 h-5 text-amber-400" />
+                <span>Gestión de Empleados & PINs de Acceso</span>
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Crea y administra los perfiles con su respectivo PIN para Cocina, Meseros, Deliverys, Cajeros y Admins.
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {staffList.map((member) => (
-              <div
-                key={member.id}
-                className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-[10px] uppercase font-black px-2.5 py-1 rounded-full ${
-                      member.role === 'admin'
-                        ? 'bg-purple-500/20 text-purple-400'
-                        : member.role === 'cocina'
-                        ? 'bg-amber-500/20 text-amber-400'
-                        : member.role === 'mesero'
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : 'bg-blue-500/20 text-blue-400'
-                    }`}
-                  >
-                    Rol: {member.role}
-                  </span>
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-white text-sm">{member.name}</h4>
-                  <p className="text-xs text-zinc-400 mt-0.5">{member.email}</p>
-                  {member.phone && (
-                    <p className="text-xs text-zinc-500 mt-0.5">Tel: {member.phone}</p>
-                  )}
-                </div>
-              </div>
-            ))}
+            <button
+              onClick={() => {
+                setEditingStaff(null);
+                setIsStaffModalOpen(true);
+              }}
+              className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-4 py-2.5 rounded-2xl text-xs flex items-center gap-1.5 shadow-md active:scale-98 transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ Crear Nuevo Empleado</span>
+            </button>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {staffList.map((member) => {
+              const isPinVisible = visiblePins[member.id] || false;
+              return (
+                <div
+                  key={member.id}
+                  className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 space-y-4 flex flex-col justify-between shadow-lg"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-[10px] uppercase font-black px-2.5 py-1 rounded-full ${
+                          member.role === 'admin'
+                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                            : member.role === 'cocina'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                            : member.role === 'mesero'
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : member.role === 'motorizado'
+                            ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                            : 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
+                        }`}
+                      >
+                        Rol: {member.role}
+                      </span>
+                      <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                        Activo
+                      </span>
+                    </div>
+
+                    <div>
+                      <h4 className="font-bold text-white text-base">{member.name}</h4>
+                      {member.email && (
+                        <p className="text-xs text-zinc-400 mt-0.5">{member.email}</p>
+                      )}
+                      {member.phone && (
+                        <p className="text-xs text-zinc-500 mt-0.5">Tel: {member.phone}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* PIN Display y Acciones */}
+                  <div className="pt-3 border-t border-zinc-800 space-y-3">
+                    <div className="flex items-center justify-between bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                      <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+                        <Key className="w-3.5 h-3.5 text-amber-400" />
+                        <span>PIN de Ingreso:</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-black text-amber-400 text-sm tracking-widest">
+                          {isPinVisible ? member.pin : '••••'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => togglePinVisibility(member.id)}
+                          className="p-1 text-zinc-400 hover:text-white transition"
+                          title={isPinVisible ? 'Ocultar PIN' : 'Ver PIN'}
+                        >
+                          {isPinVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStaff(member);
+                          setIsStaffModalOpen(true);
+                        }}
+                        className="flex-1 py-2 bg-zinc-800 hover:bg-zinc-750 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-zinc-700/60"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Editar PIN</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm(`¿Estás seguro de eliminar el perfil de ${member.name}?`)) {
+                            const res = deleteStaffUser(member.id);
+                            if (!res.success) alert(res.error);
+                          }
+                        }}
+                        className="p-2 bg-zinc-800 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 rounded-xl transition border border-zinc-700/60"
+                        title="Eliminar empleado"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Modal de Crear / Editar Empleado con PIN */}
+          {isStaffModalOpen && (
+            <AddEditStaffModal
+              staffToEdit={editingStaff}
+              onClose={() => {
+                setIsStaffModalOpen(false);
+                setEditingStaff(null);
+              }}
+              onSave={(data) => {
+                if (editingStaff) {
+                  const res = updateStaffUser(editingStaff.id, data);
+                  if (!res.success) {
+                    alert(res.error);
+                    return false;
+                  }
+                } else {
+                  const res = createStaffUser(data);
+                  if (!res.success) {
+                    alert(res.error);
+                    return false;
+                  }
+                }
+                setIsStaffModalOpen(false);
+                setEditingStaff(null);
+                return true;
+              }}
+            />
+          )}
         </div>
       )}
     </div>
@@ -561,6 +683,161 @@ function AddMenuItemModal({
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold"
             >
               Guardar Plato
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AddEditStaffModal({
+  staffToEdit,
+  onClose,
+  onSave,
+}: {
+  staffToEdit: StaffUser | null;
+  onClose: () => void;
+  onSave: (data: Omit<StaffUser, 'id'>) => boolean;
+}) {
+  const [name, setName] = useState(staffToEdit?.name || '');
+  const [role, setRole] = useState<Role>(staffToEdit?.role || 'cocina');
+  const [pin, setPin] = useState(staffToEdit?.pin || '');
+  const [phone, setPhone] = useState(staffToEdit?.phone || '');
+  const [email, setEmail] = useState(staffToEdit?.email || '');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!name.trim()) {
+      setError('Por favor ingresa el nombre del empleado.');
+      return;
+    }
+
+    if (!/^\d{4,6}$/.test(pin.trim())) {
+      setError('El PIN debe tener entre 4 y 6 dígitos numéricos (ej. 1234, 5555).');
+      return;
+    }
+
+    onSave({
+      name: name.trim(),
+      role,
+      pin: pin.trim(),
+      phone: phone.trim() || undefined,
+      email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@dhannapizza.com`,
+      active: true,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <div className="flex items-center gap-2">
+            <Key className="w-5 h-5 text-amber-400" />
+            <h3 className="font-black text-lg">
+              {staffToEdit ? 'Editar Perfil y PIN' : 'Crear Perfil de Empleado'}
+            </h3>
+          </div>
+          <button onClick={onClose} className="text-zinc-400 hover:text-white text-xs font-bold">
+            Cerrar
+          </button>
+        </div>
+
+        {error && (
+          <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-xs font-semibold">
+            ⚠️ {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          <div>
+            <label className="block text-zinc-400 mb-1 font-semibold">
+              Nombre Completo <span className="text-red-400">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Ej. Roberto Salcedo"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-zinc-400 mb-1 font-semibold">
+                Rol / Puesto <span className="text-red-400">*</span>
+              </label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as Role)}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-bold focus:outline-none focus:border-amber-400"
+              >
+                <option value="cocina">👨‍🍳 Cocina</option>
+                <option value="mesero">🍽️ Mesero</option>
+                <option value="motorizado">🛵 Delivery</option>
+                <option value="cajero">💵 Cajero</option>
+                <option value="admin">🛡️ Administrador</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-zinc-400 mb-1 font-semibold">
+                PIN de Acceso <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                required
+                placeholder="4 a 6 dígitos"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-mono font-bold tracking-widest focus:outline-none focus:border-amber-400 text-center"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-zinc-400 mb-1 font-semibold">Teléfono / WhatsApp (Opcional)</label>
+            <input
+              type="tel"
+              placeholder="Ej. 987-654-321"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div>
+            <label className="block text-zinc-400 mb-1 font-semibold">Correo de Contacto (Opcional)</label>
+            <input
+              type="email"
+              placeholder="empleado@dhannapizza.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div className="pt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 bg-zinc-800 hover:bg-zinc-750 text-white rounded-xl font-bold text-xs transition"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 rounded-xl font-black text-xs transition shadow-md"
+            >
+              {staffToEdit ? 'Guardar Cambios' : 'Crear Empleado'}
             </button>
           </div>
         </form>

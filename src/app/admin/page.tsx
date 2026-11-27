@@ -9,10 +9,12 @@ import { AdminOverviewView } from '@/components/admin/AdminOverviewView';
 import { KitchenView } from '@/components/admin/KitchenView';
 import { WaiterView } from '@/components/admin/WaiterView';
 import { DeliveryView } from '@/components/admin/DeliveryView';
+import { CashierView } from '@/components/admin/CashierView';
+import { PinLoginView } from '@/components/admin/PinLoginView';
 import { playChimeSound } from '@/lib/soundAlert';
 
 export default function AdminPage() {
-  const { currentRole, setRole } = useAuth();
+  const { currentRole, setRole, isAuthenticated, currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState<Role>(currentRole);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,9 +41,21 @@ export default function AdminPage() {
     return () => unsubscribe();
   }, []);
 
+  // Si no está autenticado con PIN, mostrar terminal de login con teclado numérico
+  if (!isAuthenticated || !currentUser) {
+    return (
+      <PinLoginView
+        onLoginSuccess={(user) => {
+          setActiveTab(user.role);
+          setRole(user.role);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col">
-      {/* Barra de navegación superior con selector de roles */}
+      {/* Barra de navegación superior con selector de roles y botón de bloqueo */}
       <AdminNavbar
         orders={orders}
         activeTab={activeTab}
@@ -64,10 +78,10 @@ export default function AdminPage() {
             {activeTab === 'cocina' && <KitchenView orders={orders} />}
             {activeTab === 'mesero' && <WaiterView orders={orders} />}
             {activeTab === 'motorizado' && <DeliveryView orders={orders} />}
+            {activeTab === 'cajero' && <CashierView orders={orders} />}
           </>
         )}
       </main>
     </div>
   );
 }
-

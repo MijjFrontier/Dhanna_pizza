@@ -1,37 +1,52 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getFirestore, Firestore } from 'firebase/firestore';
-import { getAuth, Auth } from 'firebase/auth';
+import { 
+  getAuth, 
+  Auth, 
+  GoogleAuthProvider, 
+  signInWithPopup, 
+  signOut, 
+  User 
+} from 'firebase/auth';
 
+// Credenciales directas de Firebase para PIZZAS Y PASTAS DHANNA
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  apiKey: "AIzaSyC25YZaPKvSMSPvzbyz1ES5m8rDNLh1mqI",
+  authDomain: "dannapizza.firebaseapp.com",
+  projectId: "dannapizza",
+  storageBucket: "dannapizza.firebasestorage.app",
+  messagingSenderId: "884348089416",
+  appId: "1:884348089416:web:8b5602f91fd2c650b8147d"
 };
 
-export const isFirebaseConfigured = Boolean(
-  process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== 'TU_PROJECT_ID_AQUI'
-);
+export const isFirebaseConfigured = true;
 
 let app: FirebaseApp | null = null;
 let db: Firestore | null = null;
 let auth: Auth | null = null;
+let googleProvider: GoogleAuthProvider | null = null;
 
-if (typeof window !== 'undefined' || isFirebaseConfigured) {
-  if (isFirebaseConfigured) {
-    try {
-      app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-      db = getFirestore(app);
-      auth = getAuth(app);
-    } catch (error) {
-      console.warn('Error inicializando Firebase:', error);
-    }
-  }
+try {
+  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  auth = getAuth(app);
+  googleProvider = new GoogleAuthProvider();
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
+} catch (error) {
+  console.warn('Error inicializando Firebase:', error);
 }
 
-export { app, db, auth };
+export async function loginWithGoogle(): Promise<User | null> {
+  if (!auth || !googleProvider) {
+    throw new Error('Firebase Auth no está inicializado.');
+  }
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
 
+export async function logoutClient(): Promise<void> {
+  if (!auth) return;
+  await signOut(auth);
+}
+
+export { app, db, auth, googleProvider };

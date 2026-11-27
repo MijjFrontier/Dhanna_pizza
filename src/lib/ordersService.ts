@@ -101,6 +101,12 @@ export function subscribeToOrders(callback: (orders: Order[]) => void): () => vo
       const unsubscribe = onSnapshot(
         q,
         (snapshot) => {
+          if (snapshot.empty) {
+            // Si la colección de Firestore está vacía, mostrar datos iniciales locales
+            const current = getLocalOrders();
+            callback(current);
+            return;
+          }
           const list: Order[] = [];
           snapshot.forEach((docSnap) => {
             list.push({ id: docSnap.id, ...docSnap.data() } as Order);
@@ -108,7 +114,7 @@ export function subscribeToOrders(callback: (orders: Order[]) => void): () => vo
           callback(list);
         },
         (error) => {
-          console.warn('Error en Firestore onSnapshot, usando almacenamiento local:', error);
+          console.warn('Aviso en Firestore onSnapshot (usando almacenamiento local sincronizado):', error);
           const current = getLocalOrders();
           callback(current);
         }
@@ -253,6 +259,20 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
 
   const orders = getLocalOrders();
   return orders.find((o) => o.id === orderId || String(o.orderNumber) === orderId) || null;
+}
+
+export async function seedFirestoreWithInitialData(): Promise<boolean> {
+  if (!isFirebaseConfigured || !db) return false;
+  try {
+    const ordersCol = collection(db, 'orders');
+    for (const order of INITIAL_ORDERS) {
+      await addDoc(ordersCol, order);
+    }
+    return true;
+  } catch (err) {
+    console.error('Error al poblar Firestore con datos iniciales:', err);
+    return false;
+  }
 }
 
 export function resetDemoData() {

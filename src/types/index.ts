@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'cocina' | 'mesero' | 'motorizado';
+export type Role = 'admin' | 'cocina' | 'mesero' | 'motorizado' | 'cajero';
 
 export type OrderType = 'mesa' | 'delivery';
 
@@ -46,6 +46,8 @@ export interface OrderItem {
 }
 
 export interface OrderCustomer {
+  uid?: string;
+  email?: string;
   name: string;
   phone: string;
   address?: string;
@@ -84,8 +86,8 @@ export interface StaffUser {
   id: string;
   name: string;
   role: Role;
-  email: string;
+  pin: string;
+  email?: string;
   phone?: string;
   active: boolean;
 }
-
