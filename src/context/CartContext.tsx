@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { OrderItem, OrderType, PaymentMethod, MenuItem, Order } from '@/types';
 import { createOrder } from '@/lib/ordersService';
 import { useCustomerAuth } from './CustomerAuthContext';
+import { saveCustomerOrderId } from '@/lib/customerOrders';
 
 interface CartContextType {
   items: OrderItem[];
@@ -23,6 +24,8 @@ interface CartContextType {
   setCustomerNotes: (notes: string) => void;
   paymentMethod: PaymentMethod;
   setPaymentMethod: (pm: PaymentMethod) => void;
+  paymentLocation: 'web' | 'caja';
+  setPaymentLocation: (loc: 'web' | 'caja') => void;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
   addToCart: (
@@ -65,6 +68,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [deliveryReference, setDeliveryReference] = useState<string>('');
   const [customerNotes, setCustomerNotes] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('yape');
+  const [paymentLocation, setPaymentLocation] = useState<'web' | 'caja'>('caja');
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -173,6 +177,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setIsSubmitting(true);
     try {
+      const finalPaymentLocation: 'web' | 'caja' = orderType === 'delivery' ? 'web' : paymentLocation;
+      const isPaidFinal = finalPaymentLocation === 'web';
+
       const order = await createOrder({
         type: orderType,
         tableNumber: orderType === 'mesa' ? tableNumber.trim() : undefined,
@@ -191,10 +198,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         total,
         status: 'pendiente',
         paymentMethod,
-        isPaid: paymentMethod === 'yape' || paymentMethod === 'plin', // simulado o flag
+        paymentLocation: finalPaymentLocation,
+        isPaid: isPaidFinal,
       });
 
       clearCart();
+      saveCustomerOrderId(order.id);
+      saveCustomerOrderId(String(order.orderNumber));
       return order;
     } finally {
       setIsSubmitting(false);
@@ -221,6 +231,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCustomerNotes,
         paymentMethod,
         setPaymentMethod,
+        paymentLocation,
+        setPaymentLocation,
         isCartOpen,
         setIsCartOpen,
         addToCart,

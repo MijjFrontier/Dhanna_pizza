@@ -1,0 +1,10 @@
+{
+  "name": "danna-receipt-lambda",
+  "version": "1.0.0",
+  "description": "AWS Lambda para emisión de comprobante electrónico y desglose tributario (IGV 18%)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node local-server.js",
+    "dev": "node local-server.js"
+  }
+}

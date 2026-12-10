@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
+import logoImg from '../../../public/logo.png';
 import { useAuth } from '@/context/AuthContext';
 import { StaffUser } from '@/types';
 import { 
@@ -114,19 +116,24 @@ export const PinLoginView: React.FC<PinLoginViewProps> = ({ onLoginSuccess }) =>
           <span>Volver a la Carta</span>
         </Link>
 
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-red-600 flex items-center justify-center">
-            <Flame className="w-5 h-5 text-white" />
-          </div>
-          <span className="font-black text-sm tracking-wide">DHANNA</span>
-        </div>
+        <Link href="/" className="flex items-center gap-2 group">
+          <Image
+            src={logoImg}
+            alt="Dhanna"
+            className="h-9 w-auto object-contain group-hover:scale-105 transition"
+            priority
+          />
+        </Link>
       </header>
 
       {/* Main Card */}
-      <main className="max-w-sm w-full mx-auto bg-zinc-900 border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col items-center text-center space-y-6">
-        <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shadow-lg">
-          <Lock className="w-7 h-7" />
-        </div>
+      <main className="max-w-sm w-full mx-auto bg-zinc-900 border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col items-center text-center space-y-5">
+        <Image
+          src={logoImg}
+          alt="Pizzas & Pastas Dhanna"
+          className="h-16 w-auto object-contain mb-1"
+          priority
+        />
 
         <div>
           <h1 className="text-xl font-black text-white">Control de Personal</h1>

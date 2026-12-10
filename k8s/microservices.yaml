@@ -1,0 +1,194 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: menu-service
+  namespace: dhanna-pizza
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: menu-service
+  template:
+    metadata:
+      labels:
+        app: menu-service
+    spec:
+      containers:
+        - name: menu-service
+          image: dhanna/menu-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4001
+          env:
+            - name: PORT
+              value: "4001"
+            - name: DATABASE_URL
+              value: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: menu-service
+  namespace: dhanna-pizza
+spec:
+  selector:
+    app: menu-service
+  ports:
+    - port: 4001
+      targetPort: 4001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-service
+  namespace: dhanna-pizza
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orders-service
+  template:
+    metadata:
+      labels:
+        app: orders-service
+    spec:
+      containers:
+        - name: orders-service
+          image: dhanna/orders-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4002
+          env:
+            - name: PORT
+              value: "4002"
+            - name: DATABASE_URL
+              value: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+            - name: RECEIPT_LAMBDA_URL
+              value: http://receipt-lambda:4004/receipt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-service
+  namespace: dhanna-pizza
+spec:
+  selector:
+    app: orders-service
+  ports:
+    - port: 4002
+      targetPort: 4002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: staff-service
+  namespace: dhanna-pizza
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: staff-service
+  template:
+    metadata:
+      labels:
+        app: staff-service
+    spec:
+      containers:
+        - name: staff-service
+          image: dhanna/staff-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4003
+          env:
+            - name: PORT
+              value: "4003"
+            - name: DATABASE_URL
+              value: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: staff-service
+  namespace: dhanna-pizza
+spec:
+  selector:
+    app: staff-service
+  ports:
+    - port: 4003
+      targetPort: 4003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt-lambda
+  namespace: dhanna-pizza
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: receipt-lambda
+  template:
+    metadata:
+      labels:
+        app: receipt-lambda
+    spec:
+      containers:
+        - name: receipt-lambda
+          image: dhanna/receipt-lambda:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4004
+          env:
+            - name: PORT
+              value: "4004"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: receipt-lambda
+  namespace: dhanna-pizza
+spec:
+  selector:
+    app: receipt-lambda
+  ports:
+    - port: 4004
+      targetPort: 4004
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-web
+  namespace: dhanna-pizza
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-web
+  template:
+    metadata:
+      labels:
+        app: frontend-web
+    spec:
+      containers:
+        - name: frontend-web
+          image: dhanna/frontend-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: INTERNAL_API_URL
+              value: http://api-gateway:8080/api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-web
+  namespace: dhanna-pizza
+spec:
+  selector:
+    app: frontend-web
+  ports:
+    - port: 3000
+      targetPort: 3000

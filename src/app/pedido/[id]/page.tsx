@@ -2,9 +2,11 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useParams } from 'next/navigation';
+import logoImg from '../../../../public/logo.png';
 import { Order, OrderStatus } from '@/types';
-import { subscribeToOrders } from '@/lib/ordersService';
+import { subscribeToOrders, generateElectronicReceipt, ElectronicReceipt } from '@/lib/ordersService';
 import { 
   Flame, 
   Utensils, 
@@ -16,7 +18,8 @@ import {
   Phone, 
   MessageCircle, 
   ArrowLeft, 
-  Share2 
+  Share2,
+  Receipt
 } from 'lucide-react';
 import { playChimeSound } from '@/lib/soundAlert';
 
@@ -26,6 +29,21 @@ function OrderTrackingContent() {
 
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [receipt, setReceipt] = useState<ElectronicReceipt | null>(null);
+  const [loadingReceipt, setLoadingReceipt] = useState(false);
+
+  const handleGenerateReceipt = async () => {
+    if (!order) return;
+    setLoadingReceipt(true);
+    try {
+      const data = await generateElectronicReceipt(order);
+      setReceipt(data);
+    } catch {
+      alert('No se pudo conectar con receipt-lambda.');
+    } finally {
+      setLoadingReceipt(false);
+    }
+  };
 
   useEffect(() => {
     if (!orderId) return;
@@ -127,10 +145,14 @@ function OrderTrackingContent() {
             <ArrowLeft className="w-4 h-4" />
             <span>Volver a la carta</span>
           </Link>
-          <div className="flex items-center gap-2">
-            <Flame className="w-5 h-5 text-amber-500" />
-            <span className="font-black text-sm tracking-wide">PIZZAS & PASTAS DHANNA</span>
-          </div>
+          <Link href="/" className="flex items-center gap-2 group">
+            <Image
+              src={logoImg}
+              alt="Pizzas & Pastas Dhanna"
+              className="h-8 sm:h-9 w-auto object-contain group-hover:scale-105 transition"
+              priority
+            />
+          </Link>
           <button
             onClick={() => {
               if (navigator.share) {
@@ -165,31 +187,50 @@ function OrderTrackingContent() {
               <h1 className="text-2xl sm:text-3xl font-black mt-1">
                 Orden #{order.orderNumber}
               </h1>
+              <div className="flex items-center gap-2 mt-2">
+                {order.type === 'mesa' ? (
+                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-black uppercase tracking-wider shadow-sm">
+                    <Utensils className="w-4 h-4 text-amber-400" />
+                    Comer en Salón — Mesa #{order.tableNumber || '1'}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-red-500/20 text-red-300 border border-red-500/40 text-xs font-black uppercase tracking-wider shadow-sm">
+                    <Bike className="w-4 h-4 text-red-400" />
+                    Entrega a Domicilio (Delivery)
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 bg-zinc-950 px-4 py-2 rounded-2xl border border-zinc-800">
+            <div className="flex items-center gap-3">
               {order.type === 'mesa' ? (
-                <>
-                  <Utensils className="w-5 h-5 text-amber-400" />
+                <div className="flex items-center gap-3 bg-amber-500/15 border-2 border-amber-500/50 px-4 py-3 rounded-2xl shadow-lg">
+                  <div className="w-11 h-11 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center font-black shadow">
+                    <Utensils className="w-5 h-5" />
+                  </div>
                   <div className="text-left">
-                    <span className="text-[10px] text-zinc-400 uppercase font-bold block">
-                      En Salón
+                    <span className="text-[10px] text-amber-400 uppercase font-black tracking-wider block">
+                      Modalidad
                     </span>
-                    <span className="text-sm font-black text-white">
-                      Mesa #{order.tableNumber}
+                    <span className="text-base font-black text-white">
+                      Mesa #{order.tableNumber || '1'}
                     </span>
                   </div>
-                </>
+                </div>
               ) : (
-                <>
-                  <Bike className="w-5 h-5 text-red-400" />
-                  <div className="text-left">
-                    <span className="text-[10px] text-zinc-400 uppercase font-bold block">
-                      Entrega
-                    </span>
-                    <span className="text-sm font-black text-white">A Domicilio</span>
+                <div className="flex items-center gap-3 bg-red-500/15 border-2 border-red-500/50 px-4 py-3 rounded-2xl shadow-lg">
+                  <div className="w-11 h-11 rounded-xl bg-red-500 text-white flex items-center justify-center font-black shadow">
+                    <Bike className="w-5 h-5" />
                   </div>
-                </>
+                  <div className="text-left">
+                    <span className="text-[10px] text-red-400 uppercase font-black tracking-wider block">
+                      Modalidad
+                    </span>
+                    <span className="text-base font-black text-white">
+                      Delivery
+                    </span>
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -205,11 +246,17 @@ function OrderTrackingContent() {
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black text-white">
-              {order.status === 'pendiente' && '¡Pedido Recibido en Dhanna!'}
-              {order.status === 'en_preparacion' && 'En el Horno a la Leña y Cocina'}
+              {order.status === 'pendiente' &&
+                (order.type === 'mesa'
+                  ? `¡Pedido Recibido! — Mesa #${order.tableNumber || '1'}`
+                  : '¡Pedido Recibido! — Para Delivery')}
+              {order.status === 'en_preparacion' &&
+                (order.type === 'mesa'
+                  ? `Horneando para Mesa #${order.tableNumber || '1'}`
+                  : 'Horneando para Envío a Domicilio')}
               {order.status === 'listo' &&
                 (order.type === 'mesa'
-                  ? '¡Platos Listos! El mesero va hacia tu mesa'
+                  ? `¡Platos Listos! El mesero va hacia la Mesa #${order.tableNumber || '1'}`
                   : '¡Tu pedido está listo y empacado!')}
               {order.status === 'en_camino' && '¡Repartidor en Ruta hacia tu Casa!'}
               {order.status === 'entregado' && '¡Pedido Entregado! Buen Provecho'}
@@ -217,17 +264,23 @@ function OrderTrackingContent() {
 
             <p className="text-zinc-400 text-xs sm:text-sm max-w-md mx-auto">
               {order.status === 'pendiente' &&
-                'Tu comanda ha ingresado al sistema de cocina. El chef la tomará en breve.'}
+                (order.type === 'mesa'
+                  ? `Tu comanda ha ingresado al sistema de cocina. El chef la preparará para servirla calientita en tu Mesa #${order.tableNumber || '1'}.`
+                  : 'Tu orden ha ingresado a cocina. El chef la preparará con dedicación para su despacho a domicilio.')}
               {order.status === 'en_preparacion' &&
-                'Estamos estirando la masa artesanal, agregando los ingredientes frescos y horneando tus pedidos.'}
+                (order.type === 'mesa'
+                  ? `Estamos estirando la masa artesanal y horneando tus platos para servirlos en tu Mesa #${order.tableNumber || '1'}.`
+                  : 'Estamos estirando la masa artesanal y horneando tus platos para enviarlos calientes a tu dirección.')}
               {order.status === 'listo' &&
                 (order.type === 'mesa'
-                  ? `La cocina ha terminado tus platos. La mesera ${order.waiterName || ''} los está sirviendo calientes.`
-                  : 'La orden está en caja de despacho esperando asignación de motorizado.')}
+                  ? `¡Platos Listos! El mesero ${order.servedByName || order.waiterName || ''} los está llevando a tu Mesa #${order.tableNumber || '1'}.`
+                  : '¡Tu pedido está listo y empacado!')}
               {order.status === 'en_camino' &&
-                `El motorizado ${order.assignedDriver?.name || 'Dhanna Express'} lleva tu pedido caliente.`}
+                `El motorizado ${order.assignedDriver?.name || 'Dhanna Express'} lleva tu pedido caliente hacia ${order.customer.address || 'tu domicilio'}.`}
               {order.status === 'entregado' &&
-                'Muchas gracias por confiar en Pizzas y Pastas Dhanna. ¡Esperamos que lo disfrutes al máximo!'}
+                (order.type === 'mesa'
+                  ? `¡Comanda servida en Mesa #${order.tableNumber || '1'}${order.servedByName ? ` por ${order.servedByName}` : ''}! Buen provecho.`
+                  : 'Muchas gracias por confiar en Pizzas y Pastas Dhanna. ¡Esperamos que lo disfrutes al máximo!')}
             </p>
           </div>
 
@@ -305,11 +358,64 @@ function OrderTrackingContent() {
           </div>
         )}
 
-        {/* Detalle de la Comanda */}
+        {/* Estado del Pago */}
+        <div className={`p-5 rounded-3xl border flex items-center justify-between gap-3 ${
+          order.isPaid
+            ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300'
+            : 'bg-amber-950/30 border-amber-500/30 text-amber-300'
+        }`}>
+          <div className="flex items-center gap-3">
+            <div className={`p-2.5 rounded-2xl ${order.isPaid ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
+              {order.isPaid ? <CheckCircle2 className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm text-white">
+                  {order.isPaid ? 'Pedido Pagado en la Web' : 'Pago Pendiente en Caja'}
+                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  order.isPaid ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                }`}>
+                  {order.isPaid ? '✓ ABONADO' : '⏳ POR PAGAR'}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {order.isPaid
+                  ? `Comanda cancelada vía ${order.paymentMethod.toUpperCase()} en la web. ¡No tienes que pagar nada al salir!`
+                  : `Se abonará al finalizar tu consumo en el local (Efectivo, Tarjeta POS o Yape en caja).`}
+              </p>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <span className="text-[10px] text-zinc-400 uppercase block font-semibold">Total</span>
+            <span className="font-mono font-black text-white text-base">S/ {order.total.toFixed(2)}</span>
+          </div>
+        </div>
+
+        {/* Resumen de Productos */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
-          <h3 className="font-black text-lg text-white border-b border-zinc-800 pb-3">
-            Resumen de Productos
-          </h3>
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+            <h3 className="font-black text-lg text-white">
+              Resumen de Productos
+            </h3>
+            <span className={`text-xs font-bold px-2.5 py-1 rounded-xl border flex items-center gap-1.5 ${
+              order.type === 'mesa'
+                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                : 'bg-red-500/10 text-red-300 border-red-500/30'
+            }`}>
+              {order.type === 'mesa' ? (
+                <>
+                  <Utensils className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Servicio en Salón • Mesa #{order.tableNumber || '1'}</span>
+                </>
+              ) : (
+                <>
+                  <Bike className="w-3.5 h-3.5 text-red-400" />
+                  <span>Envío a Domicilio</span>
+                </>
+              )}
+            </span>
+          </div>
 
           <div className="divide-y divide-zinc-800/80">
             {order.items.map((item) => (
@@ -370,46 +476,165 @@ function OrderTrackingContent() {
 
         {/* Datos del Cliente y Ubicación */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-xs text-zinc-300 space-y-3">
-          <h4 className="font-bold text-white text-sm">Información del Servicio</h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <span className="text-zinc-500 block">Cliente:</span>
-              <span className="font-semibold text-white">{order.customer.name}</span>
-            </div>
-            <div>
-              <span className="text-zinc-500 block">Teléfono:</span>
-              <span className="font-semibold text-white">{order.customer.phone}</span>
-            </div>
-            {order.type === 'delivery' && (
-              <>
-                <div className="sm:col-span-2">
-                  <span className="text-zinc-500 block">Dirección de Entrega:</span>
-                  <span className="font-semibold text-white flex items-center gap-1.5 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                    {order.customer.address}
-                  </span>
-                  {order.customer.reference && (
-                    <span className="text-[11px] text-zinc-400 block mt-1">
-                      Ref: {order.customer.reference}
-                    </span>
-                  )}
-                </div>
-              </>
-            )}
-            <div>
-              <span className="text-zinc-500 block">Método de Pago:</span>
-              <span className="font-semibold uppercase text-amber-400">
-                {order.paymentMethod}
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+            <h4 className="font-bold text-white text-sm">Información del Servicio</h4>
+            <span className={`text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-xl border ${
+              order.type === 'mesa'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-red-500/20 text-red-300 border-red-500/40'
+            }`}>
+              {order.type === 'mesa' ? `Comer en Mesa #${order.tableNumber || '1'}` : 'Delivery a Domicilio'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="p-3 rounded-2xl bg-zinc-950/60 border border-zinc-800">
+              <span className="text-zinc-500 block text-[11px]">Tipo de Servicio:</span>
+              <span className="font-bold text-white text-sm flex items-center gap-1.5 mt-0.5">
+                {order.type === 'mesa' ? (
+                  <>
+                    <Utensils className="w-4 h-4 text-amber-400" />
+                    <span>Consumo en Salón — Mesa #{order.tableNumber || '1'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Bike className="w-4 h-4 text-red-400" />
+                    <span>Entrega por Delivery</span>
+                  </>
+                )}
               </span>
             </div>
-            <div>
-              <span className="text-zinc-500 block">Hora del Pedido:</span>
-              <span className="font-semibold text-white flex items-center gap-1">
-                <Clock className="w-3 h-3 text-zinc-400" />
+
+            <div className="p-3 rounded-2xl bg-zinc-950/60 border border-zinc-800">
+              <span className="text-zinc-500 block text-[11px]">Cliente / Solicitante:</span>
+              <span className="font-bold text-white text-sm mt-0.5 block">{order.customer.name}</span>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-zinc-950/60 border border-zinc-800">
+              <span className="text-zinc-500 block text-[11px]">Teléfono de Contacto:</span>
+              <span className="font-bold text-white text-sm mt-0.5 block">{order.customer.phone}</span>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-zinc-950/60 border border-zinc-800">
+              <span className="text-zinc-500 block text-[11px]">Hora del Pedido:</span>
+              <span className="font-semibold text-white flex items-center gap-1 text-sm mt-0.5">
+                <Clock className="w-3.5 h-3.5 text-zinc-400" />
                 {order.createdAt ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Reciente'}
               </span>
             </div>
+
+            {order.type === 'delivery' && (
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-red-950/20 border border-red-500/20">
+                <span className="text-red-400 block text-[11px] font-semibold">Dirección de Entrega:</span>
+                <span className="font-semibold text-white flex items-center gap-1.5 mt-1 text-sm">
+                  <MapPin className="w-4 h-4 text-red-400 shrink-0" />
+                  {order.customer.address}
+                </span>
+                {order.customer.reference && (
+                  <span className="text-xs text-zinc-400 block mt-1">
+                    Referencia: {order.customer.reference}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {order.type === 'mesa' && (
+              <div className="sm:col-span-2 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-amber-400 block text-[11px] font-bold">Atención en Salón:</span>
+                  <div className="flex flex-wrap items-center gap-3 mt-0.5 text-xs text-white">
+                    <span>
+                      Tomado por: <strong className="text-amber-300">{order.waiterName || order.createdByWaiter?.name || 'Comanda Web'}</strong>
+                    </span>
+                    {order.servedByName && (
+                      <span className="text-emerald-400 font-bold flex items-center gap-1">
+                        ✓ Servido por: {order.servedByName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {order.status === 'entregado' && (
+                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-black uppercase px-2 py-0.5 rounded-lg">
+                    Plato en Mesa
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="sm:col-span-2 p-3 rounded-2xl bg-zinc-950/60 border border-zinc-800 flex items-center justify-between">
+              <div>
+                <span className="text-zinc-500 block text-[11px]">Método de Pago:</span>
+                <span className="font-semibold uppercase text-amber-400 flex items-center gap-1.5 mt-0.5 text-sm">
+                  {order.paymentMethod}
+                  {order.paymentLocation === 'web' ? (
+                    <span className="text-[10px] bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded-md lowercase font-normal">
+                      (pagado en web)
+                    </span>
+                  ) : (
+                    <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded-md lowercase font-normal">
+                      (pagar en caja)
+                    </span>
+                  )}
+                </span>
+              </div>
+              <span className={`text-xs font-bold px-2.5 py-1 rounded-xl ${
+                order.isPaid ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+              }`}>
+                {order.isPaid ? '✓ PAGADO' : '⏳ PAGO PENDIENTE'}
+              </span>
+            </div>
           </div>
+        </div>
+
+        {/* Comprobante Electrónico generado vía AWS Lambda */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-xs text-zinc-300 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-amber-400" />
+                <span>Comprobante Electrónico (AWS Lambda)</span>
+              </h4>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Calculado de forma serverless con desglose de IGV (18%) y código de verificación.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleGenerateReceipt}
+              disabled={loadingReceipt}
+              className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black px-4 py-2 rounded-xl text-xs transition disabled:opacity-60"
+            >
+              {loadingReceipt ? 'Emitiendo...' : receipt ? 'Actualizar Boleta' : 'Emitir Boleta'}
+            </button>
+          </div>
+
+          {receipt && (
+            <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 font-mono space-y-2">
+              <div className="flex justify-between border-b border-zinc-800 pb-2">
+                <span className="font-bold text-amber-400">{receipt.issuer.businessName}</span>
+                <span className="text-white">{receipt.receiptNumber}</span>
+              </div>
+              <div className="flex justify-between text-[11px] text-zinc-400">
+                <span>RUC: {receipt.issuer.ruc}</span>
+                <span>Entorno: {receipt.runtime}</span>
+              </div>
+              <div className="flex justify-between pt-1">
+                <span>Op. Gravada:</span>
+                <span>S/ {receipt.totals.opGravada.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>IGV (18%):</span>
+                <span>S/ {receipt.totals.igv.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between font-bold text-white border-t border-zinc-800 pt-2">
+                <span>Total:</span>
+                <span className="text-amber-400">S/ {receipt.totals.total.toFixed(2)}</span>
+              </div>
+              <div className="text-[10px] text-zinc-500 pt-1">
+                Código Verificación: {receipt.verificationCode}
+              </div>
+            </div>
+          )}
         </div>
       </main>
     </div>

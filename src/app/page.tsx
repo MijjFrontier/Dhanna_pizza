@@ -6,8 +6,9 @@ import { HeroBanner } from '@/components/HeroBanner';
 import { MenuCard } from '@/components/MenuCard';
 import { ProductDetailModal } from '@/components/ProductDetailModal';
 import { CartDrawer } from '@/components/CartDrawer';
+import { ActiveOrderBanner } from '@/components/ActiveOrderBanner';
 import { MenuItem } from '@/types';
-import { getLocalMenu } from '@/lib/ordersService';
+import { getLocalMenu, subscribeToMenu } from '@/lib/ordersService';
 import { 
   Flame, 
   Sparkles, 
@@ -25,7 +26,14 @@ import Link from 'next/link';
 export default function HomePage() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [activeModalItem, setActiveModalItem] = useState<MenuItem | null>(null);
-  const [menuItems] = useState<MenuItem[]>(() => getLocalMenu());
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => getLocalMenu());
+
+  React.useEffect(() => {
+    const unsub = subscribeToMenu((freshMenu) => {
+      setMenuItems(freshMenu);
+    });
+    return () => unsub();
+  }, []);
 
   const categories = [
     { id: 'all', label: 'Todo el Menú', icon: '🍽️' },
@@ -35,11 +43,15 @@ export default function HomePage() {
     { id: 'bebidas', label: 'Bebidas', icon: '🥤' },
   ];
 
-  const filteredItems = menuItems.filter((item) => {
-    if (!item.available) return false;
-    if (selectedCategory === 'all') return true;
-    return item.category === selectedCategory;
-  });
+  const filteredItems = menuItems
+    .filter((item) => {
+      if (selectedCategory === 'all') return true;
+      return item.category === selectedCategory;
+    })
+    .sort((a, b) => {
+      if (a.available === b.available) return 0;
+      return a.available ? -1 : 1;
+    });
 
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col selection:bg-amber-500 selection:text-zinc-950">
@@ -280,7 +292,7 @@ export default function HomePage() {
                 </Link>
               </li>
               <li className="text-[11px] text-zinc-500 pt-2">
-                Conectado a Firebase Cloud Firestore para sincronización en tiempo real.
+                Conectado mediante API Gateway y Microservicios en la Nube (AWS / Docker).
               </li>
             </ul>
           </div>
@@ -302,6 +314,9 @@ export default function HomePage() {
 
       {/* Drawer del Carrito */}
       <CartDrawer />
+
+      {/* Banner flotante de pedido en curso para el cliente */}
+      <ActiveOrderBanner />
     </div>
   );
 }

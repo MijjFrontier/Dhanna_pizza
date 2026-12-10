@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Order, OrderStatus, MenuItem, StaffUser, Role } from '@/types';
-import { updateOrderStatus, getLocalMenu, saveLocalMenu } from '@/lib/ordersService';
+import { updateOrderStatus, getLocalMenu, saveLocalMenu, deleteMenuItemFromFirestore, subscribeToMenu, toggleMenuItemAvailability } from '@/lib/ordersService';
 import { 
   DollarSign, 
   ShoppingBag, 
@@ -38,7 +38,22 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [menuItems, setMenuItems] = useState<MenuItem[]>(() => getLocalMenu());
+
+  useEffect(() => {
+    const unsub = subscribeToMenu((fresh) => {
+      setMenuItems(fresh);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToMenu((freshMenu) => {
+      setMenuItems(freshMenu);
+    });
+    return () => unsub();
+  }, []);
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
+  const [editingMenuItem, setEditingMenuItem] = useState<MenuItem | null>(null);
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffUser | null>(null);
   const [visiblePins, setVisiblePins] = useState<Record<string, boolean>>({});
@@ -73,12 +88,24 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
     await updateOrderStatus(orderId, newStatus);
   };
 
-  const toggleItemAvailability = (itemId: string) => {
-    const updated = menuItems.map((item) =>
-      item.id === itemId ? { ...item, available: !item.available } : item
+  const toggleItemAvailability = async (itemId: string) => {
+    const item = menuItems.find((i) => i.id === itemId);
+    if (!item) return;
+    const newStatus = !item.available;
+    const updated = menuItems.map((m) =>
+      m.id === itemId ? { ...m, available: newStatus } : m
     );
     setMenuItems(updated);
-    saveLocalMenu(updated);
+    await toggleMenuItemAvailability(itemId, newStatus);
+  };
+
+  const handleDeleteMenuItem = (itemId: string, itemName: string) => {
+    if (confirm(`¿Estás seguro de eliminar "${itemName}" de la carta?`)) {
+      const updated = menuItems.filter((m) => m.id !== itemId);
+      setMenuItems(updated);
+      saveLocalMenu(updated);
+      deleteMenuItemFromFirestore(itemId);
+    }
   };
 
   return (
@@ -281,6 +308,25 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
                           <span className="text-[11px] text-zinc-400">
                             {order.type === 'delivery' ? order.customer.address : order.customer.phone}
                           </span>
+                          {order.type === 'mesa' && (
+                            <div className="text-[10px] text-zinc-400 mt-1 space-y-0.5">
+                              {order.waiterName && (
+                                <div>
+                                  Tomado por: <span className="text-amber-400 font-semibold">{order.waiterName}</span>
+                                </div>
+                              )}
+                              {order.servedByName && (
+                                <div>
+                                  Servido por: <span className="text-emerald-400 font-semibold">{order.servedByName}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {order.type === 'delivery' && order.assignedDriver && (
+                            <div className="text-[10px] text-zinc-400 mt-1">
+                              Repartidor: <span className="text-red-400 font-semibold">{order.assignedDriver.name}</span>
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 max-w-xs">
                           <span className="line-clamp-1">
@@ -339,16 +385,24 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
       {/* SECCIÓN 2: ADMINISTRADOR DEL MENÚ */}
       {activeSection === 'menu' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-bold text-lg text-white">
-              Gestión de Carta (Disponibilidad y Precios)
-            </h3>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 className="font-bold text-lg text-white">
+                Gestión de Carta (Disponibilidad, Precios y Edición)
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Edita precios, nombres, descripciones o crea nuevos platos para la carta.
+              </p>
+            </div>
             <button
-              onClick={() => setIsAddProductOpen(true)}
-              className="bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition"
+              onClick={() => {
+                setEditingMenuItem(null);
+                setIsAddProductOpen(true);
+              }}
+              className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-md active:scale-98 transition"
             >
               <Plus className="w-4 h-4" />
-              <span>Nuevo Plato / Pizza</span>
+              <span>+ Nuevo Plato / Pizza</span>
             </button>
           </div>
 
@@ -356,25 +410,25 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
             {menuItems.map((item) => (
               <div
                 key={item.id}
-                className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 flex flex-col justify-between space-y-3"
+                className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 flex flex-col justify-between space-y-3 hover:border-zinc-700 transition shadow-lg"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h4 className="font-bold text-white text-sm">{item.name}</h4>
-                    <span className="text-[10px] uppercase font-bold text-zinc-500 block mt-0.5">
+                    <span className="text-[10px] uppercase font-bold text-amber-500 block mt-0.5">
                       Categoría: {item.category}
                     </span>
                     <p className="text-xs text-zinc-400 line-clamp-2 mt-1">
                       {item.description}
                     </p>
                   </div>
-                  <span className="font-mono font-black text-amber-400 text-sm whitespace-nowrap">
+                  <span className="font-mono font-black text-amber-400 text-sm whitespace-nowrap bg-zinc-950 px-2.5 py-1 rounded-xl border border-zinc-800">
                     S/ {item.basePrice.toFixed(2)}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-zinc-800">
-                  <div className="flex items-center gap-2">
+                <div className="pt-3 border-t border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between">
                     <button
                       type="button"
                       onClick={() => toggleItemAvailability(item.id)}
@@ -396,25 +450,62 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
                         </>
                       )}
                     </button>
+
+                    <span className="text-[11px] text-zinc-500 font-medium">
+                      {item.sizes ? `${item.sizes.length} tamaños` : 'Precio único'}
+                    </span>
                   </div>
 
-                  <span className="text-[11px] text-zinc-500">
-                    {item.sizes ? `${item.sizes.length} tamaños` : 'Estándar'}
-                  </span>
+                  {/* Acciones de Edición y Eliminación */}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMenuItem(item);
+                        setIsAddProductOpen(true);
+                      }}
+                      className="flex-1 py-2 bg-zinc-800 hover:bg-zinc-750 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-zinc-750"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Editar Plato</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMenuItem(item.id, item.name)}
+                      className="p-2 bg-zinc-800 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 rounded-xl transition border border-zinc-750"
+                      title="Eliminar plato de la carta"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Modal para agregar producto al menú */}
+          {/* Modal para Crear / Editar plato del menú */}
           {isAddProductOpen && (
-            <AddMenuItemModal
-              onClose={() => setIsAddProductOpen(false)}
-              onAdd={(newItem) => {
-                const updated = [newItem, ...menuItems];
-                setMenuItems(updated);
-                saveLocalMenu(updated);
+            <AddEditMenuItemModal
+              itemToEdit={editingMenuItem}
+              onClose={() => {
                 setIsAddProductOpen(false);
+                setEditingMenuItem(null);
+              }}
+              onSave={(savedItem) => {
+                if (editingMenuItem) {
+                  const updated = menuItems.map((m) =>
+                    m.id === editingMenuItem.id ? savedItem : m
+                  );
+                  setMenuItems(updated);
+                  saveLocalMenu(updated);
+                } else {
+                  const updated = [savedItem, ...menuItems];
+                  setMenuItems(updated);
+                  saveLocalMenu(updated);
+                }
+                setIsAddProductOpen(false);
+                setEditingMenuItem(null);
               }}
             />
           )}
@@ -578,111 +669,253 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ orders }) 
   );
 };
 
-function AddMenuItemModal({
+function AddEditMenuItemModal({
+  itemToEdit,
   onClose,
-  onAdd,
+  onSave,
 }: {
+  itemToEdit: MenuItem | null;
   onClose: () => void;
-  onAdd: (item: MenuItem) => void;
+  onSave: (item: MenuItem) => void;
 }) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<'pizzas' | 'pastas' | 'entradas_postres' | 'bebidas'>('pizzas');
-  const [description, setDescription] = useState('');
-  const [price, setPrice] = useState('32');
-  const [image, setImage] = useState('https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80');
+  const [name, setName] = useState(itemToEdit?.name || '');
+  const [category, setCategory] = useState<'pizzas' | 'pastas' | 'entradas_postres' | 'bebidas'>(
+    itemToEdit?.category || 'pizzas'
+  );
+  const [description, setDescription] = useState(itemToEdit?.description || '');
+  const [price, setPrice] = useState(itemToEdit ? String(itemToEdit.basePrice) : '32');
+  const [image, setImage] = useState(
+    itemToEdit?.image || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80'
+  );
+  const [available, setAvailable] = useState<boolean>(
+    itemToEdit ? itemToEdit.available : true
+  );
+  const [popular, setPopular] = useState<boolean>(
+    itemToEdit?.popular || false
+  );
+  const [vegetarian, setVegetarian] = useState<boolean>(
+    itemToEdit?.vegetarian || false
+  );
+
+  // Precios de tamaños para pizzas
+  const [personalPrice, setPersonalPrice] = useState<string>(
+    itemToEdit?.sizes?.[0] ? String(itemToEdit.sizes[0].price) : String(parseFloat(price) || 24)
+  );
+  const [medianaPrice, setMedianaPrice] = useState<string>(
+    itemToEdit?.sizes?.[1] ? String(itemToEdit.sizes[1].price) : String((parseFloat(price) || 24) + 14)
+  );
+  const [familiarPrice, setFamiliarPrice] = useState<string>(
+    itemToEdit?.sizes?.[2] ? String(itemToEdit.sizes[2].price) : String((parseFloat(price) || 24) + 28)
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
-    const newItem: MenuItem = {
-      id: `custom-${Date.now()}`,
+    const basePriceNum = parseFloat(price) || 25;
+
+    const savedItem: MenuItem = {
+      id: itemToEdit?.id || `custom-${Date.now()}`,
       name: name.trim(),
       category,
       description: description.trim(),
-      basePrice: parseFloat(price) || 25,
-      image,
-      available: true,
+      basePrice: basePriceNum,
+      image: image.trim() || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=800&q=80',
+      available,
+      popular,
+      vegetarian,
+      crustOptions: itemToEdit?.crustOptions || (category === 'pizzas' ? ['Artesanal a la piedra', 'Masa tradicional crujiente', 'Borde relleno de Queso Mozzarella (+S/ 8.00)'] : undefined),
+      extras: itemToEdit?.extras,
       sizes:
         category === 'pizzas'
           ? [
-              { name: 'Personal (4 porciones)', price: parseFloat(price) || 24 },
-              { name: 'Mediana (6 porciones)', price: (parseFloat(price) || 24) + 14 },
-              { name: 'Familiar (8 porciones)', price: (parseFloat(price) || 24) + 28 },
+              { name: 'Personal (4 porciones - 22cm)', price: parseFloat(personalPrice) || basePriceNum },
+              { name: 'Mediana (6 porciones - 30cm)', price: parseFloat(medianaPrice) || (basePriceNum + 14) },
+              { name: 'Familiar (8 porciones - 38cm)', price: parseFloat(familiarPrice) || (basePriceNum + 28) },
             ]
           : undefined,
     };
 
-    onAdd(newItem);
+    onSave(savedItem);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
-        <h3 className="font-black text-lg">Agregar Nuevo Plato a la Carta</h3>
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
+          <div className="flex items-center gap-2">
+            <Edit3 className="w-5 h-5 text-amber-400" />
+            <h3 className="font-black text-lg">
+              {itemToEdit ? `Editar: ${itemToEdit.name}` : 'Agregar Nuevo Plato a la Carta'}
+            </h3>
+          </div>
+          <button onClick={onClose} className="p-2 text-zinc-400 hover:text-white rounded-xl">
+            <XCircle className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           <div>
-            <label className="block text-zinc-400 mb-1">Nombre del Plato / Pizza</label>
+            <label className="block text-zinc-400 mb-1 font-semibold">
+              Nombre del Plato / Pizza <span className="text-red-400">*</span>
+            </label>
             <input
               type="text"
               required
-              placeholder="Ej. Pizza Fugazzeta Especial"
+              placeholder="Ej. Pizza Dhanna Suprema"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-3 text-white focus:outline-none focus:border-amber-400 text-sm font-bold"
             />
           </div>
 
-          <div>
-            <label className="block text-zinc-400 mb-1">Categoría</label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as typeof category)}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-bold"
-            >
-              <option value="pizzas">Pizzas</option>
-              <option value="pastas">Pastas</option>
-              <option value="entradas_postres">Entradas & Postres</option>
-              <option value="bebidas">Bebidas</option>
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-zinc-400 mb-1 font-semibold">Categoría</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as typeof category)}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-bold"
+              >
+                <option value="pizzas">🍕 Pizzas</option>
+                <option value="pastas">🍝 Pastas</option>
+                <option value="entradas_postres">🥖 Entradas & Postres</option>
+                <option value="bebidas">🥤 Bebidas</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-zinc-400 mb-1 font-semibold">
+                Precio Base (S/) <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                required
+                value={price}
+                onChange={(e) => {
+                  setPrice(e.target.value);
+                  const p = parseFloat(e.target.value) || 0;
+                  if (!itemToEdit) {
+                    setPersonalPrice(String(p));
+                    setMedianaPrice(String(p + 14));
+                    setFamiliarPrice(String(p + 28));
+                  }
+                }}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-mono font-bold"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="block text-zinc-400 mb-1">Precio Base (S/)</label>
-            <input
-              type="number"
-              step="0.5"
-              required
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white font-mono"
-            />
-          </div>
+          {/* Si es Pizza, precios por tamaño */}
+          {category === 'pizzas' && (
+            <div className="bg-zinc-950 p-3.5 rounded-2xl border border-zinc-800 space-y-2">
+              <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block">
+                Precios por Tamaño de Pizza (S/)
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Personal (4p)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={personalPrice}
+                    onChange={(e) => setPersonalPrice(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-2 text-white font-mono text-center font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Mediana (6p)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={medianaPrice}
+                    onChange={(e) => setMedianaPrice(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-2 text-white font-mono text-center font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-zinc-400 mb-1">Familiar (8p)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={familiarPrice}
+                    onChange={(e) => setFamiliarPrice(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-2 text-white font-mono text-center font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           <div>
-            <label className="block text-zinc-400 mb-1">Descripción</label>
+            <label className="block text-zinc-400 mb-1 font-semibold">Descripción e Ingredientes</label>
             <textarea
-              rows={2}
-              placeholder="Ingredientes, preparación tradicional..."
+              rows={3}
+              placeholder="Ingredientes tradicionales, salsa, quesos..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2.5 text-white"
             />
           </div>
 
-          <div className="pt-2 flex justify-end gap-2">
+          <div>
+            <label className="block text-zinc-400 mb-1 font-semibold">URL de Imagen (Opcional)</label>
+            <input
+              type="text"
+              placeholder="https://images.unsplash.com/..."
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-2 text-white text-[11px]"
+            />
+          </div>
+
+          {/* Opciones booleanas */}
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <label className="flex items-center gap-2 p-2.5 bg-zinc-800/60 rounded-xl border border-zinc-750 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={available}
+                onChange={(e) => setAvailable(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-0 bg-zinc-700"
+              />
+              <span className="font-semibold text-zinc-200">Disponible</span>
+            </label>
+
+            <label className="flex items-center gap-2 p-2.5 bg-zinc-800/60 rounded-xl border border-zinc-750 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={popular}
+                onChange={(e) => setPopular(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-0 bg-zinc-700"
+              />
+              <span className="font-semibold text-zinc-200">Destacado</span>
+            </label>
+
+            <label className="flex items-center gap-2 p-2.5 bg-zinc-800/60 rounded-xl border border-zinc-750 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={vegetarian}
+                onChange={(e) => setVegetarian(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-0 bg-zinc-700"
+              />
+              <span className="font-semibold text-zinc-200">Vegetariano</span>
+            </label>
+          </div>
+
+          <div className="pt-3 border-t border-zinc-800 flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-bold"
+              className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-bold text-zinc-300 transition"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold"
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black shadow-lg shadow-amber-500/20 active:scale-98 transition"
             >
-              Guardar Plato
+              {itemToEdit ? 'Guardar Cambios' : 'Crear Plato'}
             </button>
           </div>
         </form>

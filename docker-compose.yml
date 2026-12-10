@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dhanna-postgres
+    environment:
+      POSTGRES_USER: dhanna
+      POSTGRES_PASSWORD: dhanna_cloud_pass
+      POSTGRES_DB: dhanna_pizza
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dhanna -d dhanna_pizza"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - dhanna_private
+
+  menu-service:
+    build: ./services/menu-service
+    container_name: dhanna-menu-service
+    environment:
+      PORT: 4001
+      DATABASE_URL: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dhanna_private
+
+  orders-service:
+    build: ./services/orders-service
+    container_name: dhanna-orders-service
+    environment:
+      PORT: 4002
+      DATABASE_URL: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+      RECEIPT_LAMBDA_URL: http://receipt-lambda:4004/receipt
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dhanna_private
+
+  staff-service:
+    build: ./services/staff-service
+    container_name: dhanna-staff-service
+    environment:
+      PORT: 4003
+      DATABASE_URL: postgresql://dhanna:dhanna_cloud_pass@postgres:5432/dhanna_pizza
+      AUTH_SECRET: dhanna-cloud-secret-2026
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dhanna_private
+
+  receipt-lambda:
+    build: ./services/receipt-lambda
+    container_name: dhanna-receipt-lambda
+    environment:
+      PORT: 4004
+    networks:
+      - dhanna_private
+
+  frontend-web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_API_URL: /api
+    container_name: dhanna-frontend-web
+    environment:
+      PORT: 3000
+      INTERNAL_API_URL: http://api-gateway:8080/api
+    depends_on:
+      - menu-service
+      - orders-service
+      - staff-service
+    networks:
+      - dhanna_private
+
+  api-gateway:
+    image: nginx:1.27-alpine
+    container_name: dhanna-api-gateway
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend-web
+      - menu-service
+      - orders-service
+      - staff-service
+      - receipt-lambda
+    networks:
+      - dhanna_private
+      - dhanna_public
+
+networks:
+  dhanna_public:
+    driver: bridge
+  dhanna_private:
+    driver: bridge
+
+volumes:
+  postgres_data:

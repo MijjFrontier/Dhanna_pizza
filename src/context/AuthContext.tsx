@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Role, StaffUser } from '@/types';
 import { INITIAL_STAFF } from '@/data/initialData';
+import { apiRequest } from '@/lib/apiClient';
 
 interface AuthContextType {
   currentUser: StaffUser | null;
@@ -28,26 +29,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentRole, setCurrentRole] = useState<Role>('admin');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
-  // Cargar lista de empleados de localStorage
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STAFF_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setStaffList(parsed);
-          checkSavedSession(parsed);
-          return;
-        }
-      }
-      // Si no existe, guardar INITIAL_STAFF
-      localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(INITIAL_STAFF));
-      checkSavedSession(INITIAL_STAFF);
-    } catch {
-      checkSavedSession(INITIAL_STAFF);
-    }
-  }, []);
-
   const checkSavedSession = (list: StaffUser[]) => {
     try {
       const savedUserId = sessionStorage.getItem(SESSION_USER_KEY);
@@ -64,6 +45,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  useEffect(() => {
+    let active = true;
+
+    const hydrateAndSync = async () => {
+      let localList = INITIAL_STAFF;
+      try {
+        const stored = localStorage.getItem(STAFF_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            localList = parsed;
+          }
+        } else {
+          localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(INITIAL_STAFF));
+        }
+      } catch {
+        // Usar INITIAL_STAFF
+      }
+
+      if (active) {
+        setStaffList(localList);
+        checkSavedSession(localList);
+      }
+
+      try {
+        const res = await apiRequest<{ staff: StaffUser[] }>('/staff');
+        if (active && Array.isArray(res.staff) && res.staff.length > 0) {
+          setStaffList(res.staff);
+          localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(res.staff));
+          checkSavedSession(res.staff);
+        }
+      } catch {
+        // Fallback silencioso a caché local si staff-service no está levantado aún
+      }
+    };
+
+    void hydrateAndSync();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const saveStaffToStorage = (newList: StaffUser[]) => {
     setStaffList(newList);
     try {
@@ -73,7 +96,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Login con PIN
   const loginWithPin = (pin: string) => {
     const cleanPin = pin.trim();
     if (!cleanPin) {
@@ -95,6 +117,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Ignorar error
     }
 
+    // Validar y registrar sesión contra staff-service
+    apiRequest<{ success: boolean; user?: StaffUser }>('/staff/login-pin', {
+      method: 'POST',
+      body: JSON.stringify({ pin: cleanPin }),
+    }).catch(() => {});
+
     return { success: true, user: matchedUser };
   };
 
@@ -112,15 +140,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentRole(role);
   };
 
-  // Crear nuevo empleado
   const createStaffUser = (data: Omit<StaffUser, 'id'>) => {
     const cleanPin = data.pin.trim();
     if (!/^\d{4,6}$/.test(cleanPin)) {
       return { success: false, error: 'El PIN debe tener entre 4 y 6 dígitos numéricos.' };
     }
 
-    const pinExists = staffList.some((s) => s.pin === cleanPin);
-    if (pinExists) {
+    if (staffList.some((s) => s.pin === cleanPin)) {
       return { success: false, error: 'Ese PIN ya está asignado a otro empleado. Elige uno diferente.' };
     }
 
@@ -133,18 +159,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const updated = [...staffList, newStaff];
     saveStaffToStorage(updated);
+
+    apiRequest<{ user: StaffUser }>('/staff', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+      .then((res) => {
+        if (res.user) {
+          saveStaffToStorage([...staffList, res.user]);
+        }
+      })
+      .catch(() => {});
+
     return { success: true };
   };
 
-  // Actualizar empleado
   const updateStaffUser = (id: string, updates: Partial<StaffUser>) => {
     if (updates.pin) {
       const cleanPin = updates.pin.trim();
       if (!/^\d{4,6}$/.test(cleanPin)) {
         return { success: false, error: 'El PIN debe tener entre 4 y 6 dígitos numéricos.' };
       }
-      const pinTaken = staffList.some((s) => s.id !== id && s.pin === cleanPin);
-      if (pinTaken) {
+      if (staffList.some((s) => s.id !== id && s.pin === cleanPin)) {
         return { success: false, error: 'Ese PIN ya está en uso por otro empleado.' };
       }
       updates.pin = cleanPin;
@@ -158,10 +194,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (updates.role) setCurrentRole(updates.role);
     }
 
+    apiRequest(`/staff/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }).catch(() => {});
+
     return { success: true };
   };
 
-  // Eliminar empleado
   const deleteStaffUser = (id: string) => {
     const target = staffList.find((s) => s.id === id);
     if (target?.role === 'admin') {
@@ -177,6 +217,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (currentUser?.id === id) {
       logoutStaff();
     }
+
+    apiRequest(`/staff/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }).catch(() => {});
 
     return { success: true };
   };

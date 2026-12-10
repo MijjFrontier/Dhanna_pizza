@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Order, OrderStatus } from '@/types';
-import { updateOrderStatus } from '@/lib/ordersService';
+import { createPortal } from 'react-dom';
+import { Order, OrderStatus, MenuItem } from '@/types';
+import { updateOrderStatus, getLocalMenu, subscribeToMenu, toggleMenuItemAvailability } from '@/lib/ordersService';
 import { 
   ChefHat, 
   Clock, 
@@ -12,7 +13,11 @@ import {
   Play, 
   AlertTriangle, 
   Filter, 
-  History 
+  History,
+  PackageX,
+  Search,
+  Check,
+  X
 } from 'lucide-react';
 import { playChimeSound } from '@/lib/soundAlert';
 
@@ -24,6 +29,18 @@ export const KitchenView: React.FC<KitchenViewProps> = ({ orders }) => {
   const [filterType, setFilterType] = useState<'all' | 'mesa' | 'delivery'>('all');
   const [showHistory, setShowHistory] = useState(false);
   const [currentTime, setCurrentTime] = useState<number | null>(null);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => getLocalMenu());
+  const [isStockModalOpen, setIsStockModalOpen] = useState(false);
+
+  // Suscripción reactiva en tiempo real al menú para disponibilidad de insumos
+  useEffect(() => {
+    const unsub = subscribeToMenu((fresh) => {
+      setMenuItems(fresh);
+    });
+    return () => unsub();
+  }, []);
+
+  const outOfStockCount = menuItems.filter((i) => !i.available).length;
 
   // Actualizar temporizadores cada 30 segundos en el cliente
   useEffect(() => {
@@ -117,8 +134,49 @@ export const KitchenView: React.FC<KitchenViewProps> = ({ orders }) => {
             <History className="w-4 h-4" />
             <span>{showHistory ? 'Ver Activos' : 'Ver Terminados'}</span>
           </button>
+
+          {/* Botón Interruptor de Disponibilidad de Insumos / Carta (KDS) */}
+          <button
+            onClick={() => setIsStockModalOpen(true)}
+            className={`px-3.5 py-2 rounded-2xl border text-xs font-bold flex items-center gap-1.5 transition active:scale-98 ${
+              outOfStockCount > 0
+                ? 'bg-red-500/15 text-red-400 border-red-500/40 hover:bg-red-500/25 shadow-lg shadow-red-500/10'
+                : 'bg-zinc-950 text-zinc-300 hover:text-white border-zinc-800 hover:border-zinc-700'
+            }`}
+            title="Interruptor de disponibilidad en vivo de insumos y platos"
+          >
+            <PackageX className="w-4 h-4 text-amber-400" />
+            <span>Insumos / Carta</span>
+            {outOfStockCount > 0 ? (
+              <span className="bg-red-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full animate-pulse ml-0.5">
+                {outOfStockCount} agotados
+              </span>
+            ) : (
+              <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.2 rounded-full">
+                100% OK
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* Alerta de platos agotados en el turno */}
+      {outOfStockCount > 0 && (
+        <div className="bg-red-950/40 border border-red-500/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-red-200">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 animate-pulse" />
+            <span>
+              <strong>Agotamiento en turno:</strong> Hay <strong className="text-white">{outOfStockCount} plato(s)</strong> marcados como agotados por falta de insumos. Clientes y meseros no pueden pedirlos.
+            </span>
+          </div>
+          <button
+            onClick={() => setIsStockModalOpen(true)}
+            className="text-xs font-black text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1"
+          >
+            Ver o reponer insumos →
+          </button>
+        </div>
+      )}
 
       {/* Grid de Comandas */}
       {activeOrders.length === 0 ? (
@@ -195,6 +253,23 @@ export const KitchenView: React.FC<KitchenViewProps> = ({ orders }) => {
                       {order.status === 'pendiente' ? '⏳ En Espera' : '🔥 Preparando'}
                     </span>
                   </div>
+
+                  {order.type === 'mesa' && (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-400 bg-zinc-900/60 px-2.5 py-1 rounded-lg border border-zinc-800/60">
+                      <span>
+                        Mesero:{' '}
+                        <strong className="text-amber-300">
+                          {order.waiterName || order.createdByWaiter?.name || 'Comanda Web'}
+                        </strong>
+                      </span>
+                      {order.servedByName && (
+                        <span className="text-emerald-400 font-semibold">
+                          ✓ Servido por: {order.servedByName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {order.customer.notes && (
                     <div className="mt-2 p-2 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-300 text-[11px] font-medium flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
@@ -270,6 +345,207 @@ export const KitchenView: React.FC<KitchenViewProps> = ({ orders }) => {
           })}
         </div>
       )}
+
+      {/* Modal de Agotamiento de Insumos & Disponibilidad en Vivo (KDS) */}
+      {isStockModalOpen && (
+        <KitchenStockModal
+          onClose={() => setIsStockModalOpen(false)}
+          menuItems={menuItems}
+        />
+      )}
     </div>
   );
 };
+
+// Modal de gestión de disponibilidad de carta e insumos directo en KDS
+function KitchenStockModal({
+  onClose,
+  menuItems,
+}: {
+  onClose: () => void;
+  menuItems: MenuItem[];
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'pizzas' | 'pastas' | 'entradas_postres' | 'bebidas'>('all');
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const handleToggle = async (item: MenuItem) => {
+    setUpdatingId(item.id);
+    try {
+      await toggleMenuItemAvailability(item.id, !item.available);
+      playChimeSound();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const filtered = menuItems.filter((i) => {
+    const matchesCat = categoryFilter === 'all' || i.category === categoryFilter;
+    const matchesSearch =
+      i.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      i.description.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
+  const outOfStockTotal = menuItems.filter((i) => !i.available).length;
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+    >
+      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-2xl my-auto max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Cabecera del Modal */}
+        <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-2xl border border-amber-500/30">
+              <PackageX className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-black text-lg text-white flex items-center gap-2">
+                Disponibilidad de Carta e Insumos (KDS)
+                {outOfStockTotal > 0 && (
+                  <span className="text-xs bg-red-500/20 text-red-400 border border-red-500/40 px-2 py-0.5 rounded-full font-bold">
+                    {outOfStockTotal} agotados
+                  </span>
+                )}
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Interruptor rápido: marca un plato como agotado cuando se acaben sus insumos en cocina
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-xl text-zinc-400 hover:text-white bg-zinc-800/60 hover:bg-zinc-800 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Buscador y Filtro de Categorías */}
+        <div className="p-4 border-b border-zinc-800 space-y-3 bg-zinc-950/60">
+          <div className="relative">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Buscar por plato o insumo (ej. Pepperoni, Cuatro Quesos, Lasagna)..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-2xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-none">
+            {[
+              { id: 'all', label: 'Todos los Platos' },
+              { id: 'pizzas', label: 'Pizzas' },
+              { id: 'pastas', label: 'Pastas' },
+              { id: 'entradas_postres', label: 'Entradas & Postres' },
+              { id: 'bebidas', label: 'Bebidas' },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id as any)}
+                className={`px-3 py-1.5 rounded-xl whitespace-nowrap font-semibold transition ${
+                  categoryFilter === cat.id
+                    ? 'bg-amber-500 text-zinc-950'
+                    : 'bg-zinc-800/70 text-zinc-400 hover:text-white'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Lista de Platos con Interruptor en Vivo */}
+        <div className="p-4 flex-1 overflow-y-auto space-y-2 max-h-[55vh]">
+          {filtered.length === 0 ? (
+            <div className="text-center py-8 text-zinc-500 text-xs">
+              No se encontraron platos con el término buscado.
+            </div>
+          ) : (
+            filtered.map((item) => (
+              <div
+                key={item.id}
+                className={`p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                  item.available
+                    ? 'bg-zinc-950/60 border-zinc-800/80 hover:border-zinc-700'
+                    : 'bg-red-950/20 border-red-500/40 ring-1 ring-red-500/20'
+                }`}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h4 className={`font-bold text-sm truncate ${item.available ? 'text-white' : 'text-zinc-300 line-through'}`}>
+                      {item.name}
+                    </h4>
+                    <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-400 shrink-0">
+                      {item.category}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">
+                    {item.description}
+                  </p>
+                </div>
+
+                {/* Interruptor Toggle en Vivo */}
+                <button
+                  type="button"
+                  disabled={updatingId === item.id}
+                  onClick={() => handleToggle(item)}
+                  className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 border transition shrink-0 active:scale-95 ${
+                    item.available
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
+                      : 'bg-red-600 text-white border-red-500 hover:bg-red-500 shadow-lg shadow-red-600/30'
+                  }`}
+                  title={item.available ? 'Clic para marcar como Agotado' : 'Clic para reponer y marcar como Disponible'}
+                >
+                  {item.available ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-400" />
+                      <span>Disponible</span>
+                    </>
+                  ) : (
+                    <>
+                      <PackageX className="w-4 h-4 text-white" />
+                      <span>Agotado (86)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer Informativo */}
+        <div className="p-4 bg-zinc-950 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+          <span className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            Sincronizado al instante con la Carta Web y Comandas de Meseros
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl font-bold transition text-xs"
+          >
+            Listo, volver a Cocina
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

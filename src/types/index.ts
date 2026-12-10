@@ -67,6 +67,7 @@ export interface Order {
   total: number;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
+  paymentLocation?: 'web' | 'caja';
   isPaid: boolean;
   assignedDriver?: {
     id: string;
@@ -74,6 +75,15 @@ export interface Order {
     phone: string;
   };
   waiterName?: string;
+  createdByWaiter?: {
+    id: string;
+    name: string;
+  };
+  servedByName?: string;
+  servedByWaiter?: {
+    id: string;
+    name: string;
+  };
   kitchenStartedAt?: string;
   readyAt?: string;
   dispatchedAt?: string;

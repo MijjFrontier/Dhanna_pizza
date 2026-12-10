@@ -1,13 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Flame, ArrowLeft, Clock, Bike, Utensils } from 'lucide-react';
+import Image from 'next/image';
+import logoImg from '../../../public/logo.png';
+import { Search, ArrowLeft, Clock, Bike, Utensils, ChevronRight } from 'lucide-react';
+import { Order } from '@/types';
+import { subscribeToOrders } from '@/lib/ordersService';
+import { filterCustomerOrders } from '@/lib/customerOrders';
+import { useCustomerAuth } from '@/context/CustomerAuthContext';
 
 export default function SearchOrderPage() {
   const router = useRouter();
+  const { customer } = useCustomerAuth();
   const [orderQuery, setOrderQuery] = useState('');
+  const [allOrders, setAllOrders] = useState<Order[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToOrders((orders) => {
+      setAllOrders(orders);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const myOrders = filterCustomerOrders(allOrders, customer?.uid, customer?.email);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,16 +44,20 @@ export default function SearchOrderPage() {
             <ArrowLeft className="w-4 h-4" />
             <span>Volver a la carta</span>
           </Link>
-          <div className="flex items-center gap-2">
-            <Flame className="w-5 h-5 text-amber-500" />
-            <span className="font-black text-sm tracking-wide">PIZZAS & PASTAS DHANNA</span>
-          </div>
+          <Link href="/" className="flex items-center gap-2 group">
+            <Image
+              src={logoImg}
+              alt="Dhanna"
+              className="h-8 w-auto object-contain group-hover:scale-105 transition"
+              priority
+            />
+          </Link>
           <div className="w-12" />
         </div>
       </header>
 
       {/* Content */}
-      <main className="flex-1 max-w-xl w-full mx-auto px-4 py-16 flex flex-col items-center justify-center text-center">
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 py-12 flex flex-col items-center justify-center text-center">
         <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-500 to-red-600 flex items-center justify-center text-white mb-6 shadow-xl shadow-amber-500/20">
           <Search className="w-8 h-8" />
         </div>
@@ -67,7 +88,69 @@ export default function SearchOrderPage() {
           </button>
         </form>
 
-        <div className="mt-12 grid grid-cols-2 gap-4 w-full text-left">
+        {/* Sección de Pedidos Recientes del Cliente */}
+        {myOrders.length > 0 && (
+          <div className="mt-8 w-full text-left space-y-3">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Tus Pedidos Recientes</span>
+              </span>
+              <span className="text-[11px] text-zinc-500">Haz clic para rastrear</span>
+            </div>
+
+            <div className="space-y-2">
+              {myOrders.slice(0, 4).map((order) => (
+                <Link
+                  key={order.id}
+                  href={`/pedido/${order.id}`}
+                  className="bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 hover:border-amber-500/50 rounded-2xl p-3.5 flex items-center justify-between transition group shadow-sm"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-xl bg-zinc-800 text-amber-400 group-hover:bg-amber-500 group-hover:text-zinc-950 transition">
+                      {order.type === 'mesa' ? (
+                        <Utensils className="w-4 h-4" />
+                      ) : (
+                        <Bike className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-sm text-white">
+                          Orden #{order.orderNumber}
+                        </span>
+                        <span className="text-[11px] text-zinc-400">
+                          {order.type === 'mesa' ? `Mesa #${order.tableNumber}` : 'Delivery'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-amber-300 font-semibold capitalize mt-0.5">
+                        {order.status === 'pendiente' && '⏳ Comanda en espera'}
+                        {order.status === 'en_preparacion' && '🔥 En el horno a la leña'}
+                        {order.status === 'listo' && '✨ Platos listos'}
+                        {order.status === 'en_camino' && '🛵 En camino con repartidor'}
+                        {order.status === 'entregado' && '✓ Entregado'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-right">
+                    <div>
+                      <span className="font-mono font-bold text-xs text-white block">
+                        S/ {order.total.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        {order.isPaid ? 'Abonado' : 'Por pagar'}
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-amber-400 transition" />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-8 grid grid-cols-2 gap-4 w-full text-left">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
             <div className="p-2 w-fit rounded-xl bg-amber-500/10 text-amber-400 mb-2">
               <Utensils className="w-4 h-4" />

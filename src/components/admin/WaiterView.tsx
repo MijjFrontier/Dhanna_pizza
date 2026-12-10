@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Order, MenuItem } from '@/types';
-import { updateOrderStatus, createOrder, getLocalMenu } from '@/lib/ordersService';
+import { updateOrderStatus, createOrder, getLocalMenu, subscribeToMenu } from '@/lib/ordersService';
+import { useAuth } from '@/context/AuthContext';
 import { 
   UtensilsCrossed, 
   BellRing, 
@@ -12,7 +14,8 @@ import {
   X, 
   ShoppingBag,
   Sparkles,
-  ChevronRight
+  ChevronRight,
+  UserCheck
 } from 'lucide-react';
 import { playChimeSound } from '@/lib/soundAlert';
 
@@ -21,7 +24,17 @@ interface WaiterViewProps {
 }
 
 export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
+  const { currentUser } = useAuth();
+  const [activeWaiterName, setActiveWaiterName] = useState(
+    currentUser?.name || 'Mesero en Salón'
+  );
   const [isTakeOrderModalOpen, setIsTakeOrderModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.name) {
+      setActiveWaiterName(currentUser.name);
+    }
+  }, [currentUser]);
 
   // Filtrar pedidos de salón (MESA)
   const mesaOrders = orders.filter((o) => o.type === 'mesa');
@@ -40,8 +53,14 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
     .slice(0, 6);
 
   const handleServeOrder = async (orderId: string) => {
+    const serverName = activeWaiterName.trim() || currentUser?.name || 'Mesero';
     await updateOrderStatus(orderId, 'entregado', {
       completedAt: new Date().toISOString(),
+      servedByName: serverName,
+      servedByWaiter: {
+        id: currentUser?.id || 'usr-waiter',
+        name: serverName,
+      },
     });
     playChimeSound();
   };
@@ -64,13 +83,23 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
           </div>
         </div>
 
-        <button
-          onClick={() => setIsTakeOrderModalOpen(true)}
-          className="bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-600 hover:to-red-700 text-white font-bold px-4 py-2.5 rounded-2xl flex items-center gap-2 shadow-lg shadow-amber-600/20 active:scale-98 transition text-sm"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tomar Pedido en Mesa</span>
-        </button>
+        {/* Identificación de mesero activo y botón Tomar Pedido */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 bg-zinc-950 px-3.5 py-2 rounded-2xl border border-zinc-800">
+            <span className="text-xs text-zinc-400">Mesero en turno:</span>
+            <span className="bg-amber-500/20 text-amber-300 font-bold px-2 py-0.5 rounded-lg text-xs border border-amber-500/30">
+              {activeWaiterName}
+            </span>
+          </div>
+
+          <button
+            onClick={() => setIsTakeOrderModalOpen(true)}
+            className="bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-600 hover:to-red-700 text-white font-bold px-4 py-2.5 rounded-2xl flex items-center gap-2 shadow-lg shadow-amber-600/20 active:scale-98 transition text-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tomar Pedido en Mesa</span>
+          </button>
+        </div>
       </div>
 
       {/* SECCIÓN URGENTE: PLATOS LISTOS PARA SERVIR EN MESA */}
@@ -131,12 +160,16 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
                   ))}
                 </div>
 
+                <div className="pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-400 flex items-center justify-between">
+                  <span>Tomado por: <strong className="text-amber-400">{order.waiterName || 'Cliente en Web'}</strong></span>
+                </div>
+
                 <button
                   onClick={() => handleServeOrder(order.id)}
                   className="w-full bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-zinc-950 font-black py-3 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition text-sm"
                 >
                   <CheckCircle2 className="w-5 h-5" />
-                  <span>Marcar como Servido en Mesa</span>
+                  <span>Servir en Mesa (por {activeWaiterName})</span>
                 </button>
               </div>
             ))}
@@ -174,8 +207,9 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
                   </span>
                 </div>
 
-                <div className="text-xs text-zinc-300">
-                  <span className="text-zinc-500">Cliente:</span> {order.customer.name}
+                <div className="text-xs text-zinc-300 flex items-center justify-between">
+                  <span><span className="text-zinc-500">Cliente:</span> {order.customer.name}</span>
+                  <span className="text-[11px] text-zinc-400">Tomado por: <strong className="text-amber-400">{order.waiterName || 'Web'}</strong></span>
                 </div>
 
                 <div className="space-y-1 text-xs text-zinc-400 border-t border-zinc-800 pt-2">
@@ -205,16 +239,22 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
             {completedOrders.map((order) => (
               <div
                 key={order.id}
-                className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-3 text-center"
+                className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-3 text-center space-y-1"
               >
-                <span className="text-xs font-bold text-zinc-300 block">
-                  Mesa #{order.tableNumber}
-                </span>
-                <span className="text-[10px] text-emerald-400 font-semibold block mt-1">
-                  ✓ Servido
-                </span>
-                <span className="text-[10px] text-zinc-500 font-mono">
-                  S/ {order.total.toFixed(2)}
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-zinc-200">Mesa #{order.tableNumber}</span>
+                  <span className="text-emerald-400 font-mono text-[10px]">#{order.orderNumber}</span>
+                </div>
+                <div className="text-[10px] text-emerald-300 font-bold bg-emerald-500/10 rounded-lg py-1 border border-emerald-500/20">
+                  ✓ Servido por {order.servedByName || order.waiterName || 'Mesero'}
+                </div>
+                {order.waiterName && order.waiterName !== order.servedByName && (
+                  <span className="text-[10px] text-zinc-400 block truncate">
+                    Tomado por {order.waiterName}
+                  </span>
+                )}
+                <span className="text-[10px] text-amber-400 font-mono block">
+                  Total: S/ {order.total.toFixed(2)}
                 </span>
               </div>
             ))}
@@ -224,22 +264,47 @@ export const WaiterView: React.FC<WaiterViewProps> = ({ orders }) => {
 
       {/* MODAL PARA TOMAR PEDIDO EN MESA DIRECTO */}
       {isTakeOrderModalOpen && (
-        <WaiterTakeOrderModal onClose={() => setIsTakeOrderModalOpen(false)} />
+        <WaiterTakeOrderModal
+          onClose={() => setIsTakeOrderModalOpen(false)}
+          waiterName={activeWaiterName}
+          waiterId={currentUser?.id}
+        />
       )}
     </div>
   );
 };
 
 // Sub-componente para tomar comanda en mesa directamente por el mesero
-function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
+function WaiterTakeOrderModal({ 
+  onClose,
+  waiterName,
+  waiterId
+}: { 
+  onClose: () => void;
+  waiterName: string;
+  waiterId?: string;
+}) {
   const [table, setTable] = useState('1');
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
   const [selectedItems, setSelectedItems] = useState<{ item: MenuItem; quantity: number }[]>([]);
-  const [menu] = useState<MenuItem[]>(() => getLocalMenu());
+  const [menu, setMenu] = useState<MenuItem[]>(() => getLocalMenu());
   const [submitting, setSubmitting] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const unsub = subscribeToMenu((fresh) => {
+      setMenu(fresh);
+    });
+    return () => unsub();
+  }, []);
 
   const addItem = (item: MenuItem) => {
+    if (item.available === false) {
+      alert(`El plato "${item.name}" está agotado por falta de insumos.`);
+      return;
+    }
     setSelectedItems((prev) => {
       const exists = prev.find((i) => i.item.id === item.id);
       if (exists) {
@@ -269,6 +334,7 @@ function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
 
     setSubmitting(true);
     try {
+      const activeWaiter = waiterName.trim() || 'Mesero en Salón';
       await createOrder({
         type: 'mesa',
         tableNumber: table,
@@ -290,8 +356,13 @@ function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
         total,
         status: 'pendiente',
         paymentMethod: 'efectivo',
+        paymentLocation: 'caja',
         isPaid: false,
-        waiterName: 'Mesero en Salón',
+        waiterName: activeWaiter,
+        createdByWaiter: {
+          id: waiterId || 'usr-waiter',
+          name: activeWaiter,
+        },
       });
 
       playChimeSound();
@@ -303,15 +374,30 @@ function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+  if (!mounted) return null;
+
+  return createPortal(
+    <div 
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+    >
+      <div className="bg-zinc-900 border border-zinc-800 text-white rounded-3xl w-full max-w-2xl my-auto max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
         <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
-          <div className="flex items-center gap-2">
-            <UtensilsCrossed className="w-5 h-5 text-amber-400" />
-            <h3 className="font-black text-lg">Tomar Pedido de Mesa (Mesero)</h3>
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl">
+              <UtensilsCrossed className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-black text-lg">Tomar Pedido de Mesa</h3>
+              <p className="text-xs text-zinc-400 flex items-center gap-1.5 mt-0.5">
+                <span>Atendido por:</span>
+                <span className="text-amber-400 font-bold">{waiterName}</span>
+              </p>
+            </div>
           </div>
-          <button onClick={onClose} className="p-2 text-zinc-400 hover:text-white">
+          <button onClick={onClose} className="p-2 text-zinc-400 hover:text-white rounded-xl bg-zinc-800">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -361,21 +447,29 @@ function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
               Seleccionar Platos de la Carta
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-              {menu.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => addItem(item)}
-                  className="p-2.5 bg-zinc-800/70 hover:bg-zinc-800 border border-zinc-700/60 rounded-xl text-left text-xs flex items-center justify-between transition"
-                >
-                  <span className="font-semibold text-white truncate max-w-[170px]">
-                    {item.name}
-                  </span>
-                  <span className="font-mono text-amber-400 font-bold">
-                    +S/ {item.basePrice.toFixed(2)}
-                  </span>
-                </button>
-              ))}
+              {menu.map((item) => {
+                const isAvailable = item.available !== false;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!isAvailable}
+                    onClick={() => addItem(item)}
+                    className={`p-2.5 border rounded-xl text-left text-xs flex items-center justify-between transition ${
+                      isAvailable
+                        ? 'bg-zinc-800/70 hover:bg-zinc-800 border-zinc-700/60'
+                        : 'bg-zinc-900/40 border-zinc-800/40 opacity-40 cursor-not-allowed line-through'
+                    }`}
+                  >
+                    <span className="font-semibold text-white truncate max-w-[170px]">
+                      {item.name} {!isAvailable && <span className="text-red-400 text-[10px] no-underline font-bold ml-1">(Agotado)</span>}
+                    </span>
+                    <span className="font-mono text-amber-400 font-bold">
+                      +S/ {item.basePrice.toFixed(2)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -422,7 +516,8 @@ function WaiterTakeOrderModal({ onClose }: { onClose: () => void }) {
           </button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

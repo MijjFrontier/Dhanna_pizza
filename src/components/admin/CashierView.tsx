@@ -273,9 +273,16 @@ export const CashierView: React.FC<CashierViewProps> = ({ orders }) => {
                 <div className="mt-3 text-xs space-y-1">
                   <p className="font-bold text-white text-sm">{order.customer.name}</p>
                   <div className="flex items-center justify-between text-zinc-400 text-[11px]">
-                    <span>Atendido por: <strong className="text-zinc-200">{order.waiterName || 'Mesero Salón'}</strong></span>
-                    <span className="capitalize font-semibold text-amber-300">Medio: {order.paymentMethod}</span>
+                    <span>Atendido por: <strong className="text-zinc-200">{order.waiterName || (order.type === 'mesa' ? 'Pedido Web Mesa' : 'Pedido Web')}</strong></span>
+                    <span className="capitalize font-semibold text-amber-300">
+                      {order.paymentLocation === 'web' ? '💳 Web' : '🏪 Caja'} • {order.paymentMethod}
+                    </span>
                   </div>
+                  {order.servedByName && (
+                    <div className="text-[11px] text-emerald-400 font-medium">
+                      ✓ Servido en mesa por: <strong>{order.servedByName}</strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Desglose de Platos de la Mesa */}
@@ -476,6 +483,12 @@ export const CashierView: React.FC<CashierViewProps> = ({ orders }) => {
                 <span>Mesero:</span>
                 <span>{ticketToPrint.waiterName || 'Salón'}</span>
               </div>
+              {ticketToPrint.servedByName && (
+                <div className="flex justify-between text-emerald-800 font-bold">
+                  <span>Servido por:</span>
+                  <span>{ticketToPrint.servedByName}</span>
+                </div>
+              )}
               <div className="flex justify-between text-zinc-500 text-[10px]">
                 <span>Fecha:</span>
                 <span>{new Date(ticketToPrint.createdAt).toLocaleDateString()} {new Date(ticketToPrint.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>

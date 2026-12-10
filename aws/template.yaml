@@ -1,0 +1,264 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Arquitectura Cloud AWS para Pizzas y Pastas Dhanna:
+  VPC (Subred Pública + Privada) + EC2 (Docker Microservicios) + AWS Lambda + API Gateway
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dhanna-prod
+  KeyPairName:
+    Type: String
+    Default: dhanna-keypair
+    Description: Nombre del KeyPair EC2 existente en AWS para acceso SSH
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  # ==========================================
+  # 1. VPC y Subredes (Pública y Privada)
+  # ==========================================
+  DhannaVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-vpc'
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-igw'
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref DhannaVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref DhannaVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-subnet'
+
+  PrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref DhannaVPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-private-subnet'
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref DhannaVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-rt'
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # ==========================================
+  # 2. Security Groups
+  # ==========================================
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso HTTP/API Gateway hacia los contenedores en EC2
+      VpcId: !Ref DhannaVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: 0.0.0.0/0
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso PostgreSQL exclusivo desde instancias EC2 en la VPC
+      VpcId: !Ref DhannaVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref EC2SecurityGroup
+
+  # ==========================================
+  # 3. Instancia EC2 (Host de Contenedores Docker)
+  # ==========================================
+  MicroservicesEC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.micro
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyPairName
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-docker-host'
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y docker git
+          systemctl enable docker
+          systemctl start docker
+          usermod -aG docker ec2-user
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl -SL https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+  # ==========================================
+  # 4. AWS Lambda (Boleta Electrónica Serverless)
+  # ==========================================
+  ReceiptLambdaFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${EnvironmentName}-receipt-lambda'
+      CodeUri: ../services/receipt-lambda/
+      Handler: index.handler
+      Runtime: nodejs20.x
+      MemorySize: 128
+      Timeout: 10
+      Events:
+        ReceiptPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DhannaHttpApi
+            Path: /api/receipt
+            Method: POST
+        ReceiptHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DhannaHttpApi
+            Path: /api/receipt/health
+            Method: GET
+
+  # ==========================================
+  # 5. AWS API Gateway (HTTP API v2)
+  # ==========================================
+  DhannaHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  EC2HttpProxyIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !Sub 'http://${MicroservicesEC2Instance.PublicIp}:8080/{proxy}'
+      PayloadFormatVersion: '1.0'
+
+  EC2ProxyRouteMenuRoot:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/menu'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteMenu:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/menu/{proxy+}'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteOrdersRoot:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/orders'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteOrders:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/orders/{proxy+}'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteStaffRoot:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/staff'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteStaff:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/staff/{proxy+}'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+  EC2ProxyRouteCustomers:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref DhannaHttpApi
+      RouteKey: 'ANY /api/customers/{proxy+}'
+      Target: !Sub 'integrations/${EC2HttpProxyIntegration}'
+
+Outputs:
+  ApiGatewayEndpoint:
+    Description: URL pública de AWS API Gateway
+    Value: !Sub 'https://${DhannaHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  EC2PublicIP:
+    Description: IP pública de la instancia EC2 dentro de la VPC
+    Value: !GetAtt MicroservicesEC2Instance.PublicIp
+  ReceiptLambdaArn:
+    Description: ARN de la función AWS Lambda de comprobantes
+    Value: !GetAtt ReceiptLambdaFunction.Arn

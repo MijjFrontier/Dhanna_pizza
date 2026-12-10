@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
+import logoImg from '../../../public/logo.png';
 import { useAuth } from '@/context/AuthContext';
 import { Role, Order } from '@/types';
 import { 
@@ -12,12 +14,10 @@ import {
   ShieldCheck, 
   CircleDollarSign,
   ExternalLink, 
-  RotateCcw,
   Volume2,
   Lock,
   User as UserIcon
 } from 'lucide-react';
-import { resetDemoData } from '@/lib/ordersService';
 import { playChimeSound } from '@/lib/soundAlert';
 
 interface AdminNavbarProps {
@@ -56,22 +56,17 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({ orders, activeTab, set
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-2">
           {/* Logo y título */}
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-amber-600 to-red-600 flex items-center justify-center shadow-md shadow-red-600/20 shrink-0">
-              <Flame className="w-6 h-6 text-white" />
-            </div>
-            <div className="hidden sm:block">
-              <div className="flex items-center gap-2">
-                <span className="font-black text-sm tracking-wide">DHANNA</span>
-                <span className="bg-zinc-800 text-amber-400 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border border-zinc-700">
-                  Panel Staff
-                </span>
-              </div>
-              <span className="text-[11px] text-zinc-400">
-                Pizzas & Pastas a la Leña
-              </span>
-            </div>
-          </div>
+          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
+            <Image
+              src={logoImg}
+              alt="Dhanna"
+              className="h-8 sm:h-9 w-auto object-contain group-hover:scale-105 transition"
+              priority
+            />
+            <span className="bg-zinc-800 text-amber-400 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border border-zinc-700 hidden sm:inline-block">
+              Panel Staff
+            </span>
+          </Link>
 
           {/* Selector de Rol / Pestañas de Personal */}
           <nav className="flex items-center gap-1 bg-zinc-900 p-1 rounded-2xl border border-zinc-800 overflow-x-auto max-w-full">
@@ -181,27 +176,6 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({ orders, activeTab, set
                 </span>
               </div>
             )}
-
-            <button
-              onClick={() => playChimeSound()}
-              className="p-2 text-zinc-400 hover:text-amber-400 bg-zinc-900 hover:bg-zinc-800 rounded-xl border border-zinc-800 transition"
-              title="Probar sonido de campana"
-            >
-              <Volume2 className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={() => {
-                if (confirm('¿Deseas reiniciar los pedidos y personal a los valores iniciales de prueba?')) {
-                  resetDemoData();
-                }
-              }}
-              className="hidden xl:flex items-center gap-1 text-xs text-zinc-400 hover:text-amber-400 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-2 rounded-xl border border-zinc-800 transition"
-              title="Restablecer comandas de prueba"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
 
             <Link
               href="/"

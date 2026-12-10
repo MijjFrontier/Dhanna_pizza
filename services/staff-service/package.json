@@ -1,0 +1,15 @@
+{
+  "name": "danna-staff-service",
+  "version": "1.0.0",
+  "description": "Microservicio de personal, roles, PINs y sesión de clientes",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}

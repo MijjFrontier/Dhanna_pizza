@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+services/*/node_modules
+services/*/data
+*.log
+.env.local

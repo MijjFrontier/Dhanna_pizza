@@ -47,7 +47,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({ item, on
   }
   const totalPrice = calculatedUnitPrice * quantity;
 
+  const isAvailable = item?.available !== false;
+
   const handleAdd = () => {
+    if (!item || !isAvailable) return;
     addToCart(item, selectedSize, selectedCrust, selectedExtras, notes, quantity);
     onClose();
   };
@@ -228,18 +231,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({ item, on
             </button>
           </div>
 
-          <button
-            onClick={handleAdd}
-            className="flex-1 bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-600 hover:to-red-700 text-white font-bold py-3 px-5 rounded-2xl flex items-center justify-between shadow-lg shadow-amber-600/20 active:scale-98 transition"
-          >
-            <span className="flex items-center gap-2 text-sm">
-              <ShoppingBag className="w-5 h-5" />
-              Agregar al Pedido
-            </span>
-            <span className="text-base font-black font-mono">
-              S/ {totalPrice.toFixed(2)}
-            </span>
-          </button>
+          {isAvailable ? (
+            <button
+              onClick={handleAdd}
+              className="flex-1 bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-600 hover:to-red-700 text-white font-bold py-3 px-5 rounded-2xl flex items-center justify-between shadow-lg shadow-amber-600/20 active:scale-98 transition"
+            >
+              <span className="flex items-center gap-2 text-sm">
+                <ShoppingBag className="w-5 h-5" />
+                Agregar al Pedido
+              </span>
+              <span className="text-base font-black font-mono">
+                S/ {totalPrice.toFixed(2)}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="flex-1 bg-red-950/60 border border-red-500/40 text-red-300 font-bold py-3 px-5 rounded-2xl flex items-center justify-center gap-2 cursor-not-allowed opacity-80 text-sm"
+            >
+              <span>Agotado por falta de insumos</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
